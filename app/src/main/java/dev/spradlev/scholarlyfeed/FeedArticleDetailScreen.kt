@@ -2,7 +2,10 @@
 
 package dev.spradlev.scholarlyfeed
 
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.net.Uri
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +28,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -43,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlinx.coroutines.launch
 import java.io.IOException
+import java.util.Locale
+import java.util.UUID
 
 @Composable
 internal fun FeedArticleDetailScreen(
@@ -62,6 +69,11 @@ internal fun FeedArticleDetailScreen(
     val scope = rememberCoroutineScope()
     val articleLink = article.link?.takeIf(::isSupportedArticleLink)
     val feedExcerpt = article.excerpt?.let(::cleanArticleText)?.takeIf(String::isNotEmpty)
+    val context = LocalContext.current
+    var speechEngine by remember { mutableStateOf<TextToSpeech?>(null) }
+    var isSpeechReady by remember { mutableStateOf(false) }
+    var isSpeaking by remember(article.id, article.sourceUrl) { mutableStateOf(false) }
+    var speechUnavailable by remember(article.id, article.sourceUrl) { mutableStateOf(false) }
     val scrollState = rememberScrollState()
     var showingFullArticle by remember(article.id, article.sourceUrl) { mutableStateOf(false) }
     var publisherPageContent by remember(article.id, article.sourceUrl) {
@@ -99,6 +111,35 @@ internal fun FeedArticleDetailScreen(
     }
     LaunchedEffect(article.id, article.sourceUrl) {
         scrollState.scrollTo(0)
+    }
+    DisposableEffect(context) {
+        val engine = TextToSpeech(context.applicationContext) { status ->
+            isSpeechReady = status == TextToSpeech.SUCCESS
+            speechUnavailable = status != TextToSpeech.SUCCESS
+        }
+        speechEngine = engine
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {
+                isSpeaking = true
+            }
+
+            override fun onDone(utteranceId: String?) {
+                isSpeaking = false
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {
+                isSpeaking = false
+                isSpeechReady = false
+                speechUnavailable = true
+            }
+        })
+        onDispose {
+            engine.stop()
+            engine.shutdown()
+            speechEngine = null
+            isSpeaking = false
+        }
     }
 
     Surface(modifier = Modifier.fillMaxSize()) {
@@ -155,6 +196,58 @@ internal fun FeedArticleDetailScreen(
                         )
                     }
                 }
+                val speechText = if (showingFullArticle) {
+                    publisherPageContent?.articleText?.text
+                } else {
+                    feedExcerpt ?: publisherPageContent?.summary
+                }
+                Button(
+                    onClick = {
+                        if (isSpeaking) {
+                            speechEngine?.stop()
+                            isSpeaking = false
+                        } else {
+                            val text = speechText ?: return@Button
+                            val engine = speechEngine ?: return@Button
+                            val languageStatus = engine.setLanguage(Locale.getDefault())
+                            if (languageStatus == TextToSpeech.LANG_MISSING_DATA ||
+                                languageStatus == TextToSpeech.LANG_NOT_SUPPORTED
+                            ) {
+                                isSpeechReady = false
+                                speechUnavailable = true
+                            } else {
+                                val result = engine.speak(
+                                    "${article.title}. $text",
+                                    TextToSpeech.QUEUE_FLUSH,
+                                    null,
+                                    UUID.randomUUID().toString(),
+                                )
+                                if (result == TextToSpeech.SUCCESS) {
+                                    isSpeaking = true
+                                } else {
+                                    isSpeechReady = false
+                                    speechUnavailable = true
+                                }
+                            }
+                        }
+                    },
+                    enabled = isSpeaking || (isSpeechReady && speechText != null),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics {
+                            stateDescription = if (isSpeaking) "Reading aloud" else "Not reading aloud"
+                        }
+                        .testTag("readAloudButton"),
+                    shape = RoundedCornerShape(percent = 50),
+                ) {
+                    Text(if (isSpeaking) "Stop reading" else "Read aloud")
+                }
+                if (speechUnavailable) {
+                    Text(
+                        "Read aloud isn't available on this device. The article text remains available to read.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
                 AppArticleSurface(modifier = Modifier.fillMaxWidth()) {
                     PrimaryTabRow(
                         selectedTabIndex = if (showingFullArticle) 1 else 0,
@@ -193,21 +286,23 @@ internal fun FeedArticleDetailScreen(
                                 publisherPageContent?.articleText != null -> {
                                     val articleText =
                                         requireNotNull(publisherPageContent?.articleText)
-                                    articleText.text
-                                        .split(ARTICLE_PARAGRAPH_SEPARATOR)
-                                        .filter(String::isNotBlank)
-                                        .forEachIndexed { index, paragraph ->
-                                            Text(
-                                                text = paragraph,
-                                                style = scaleReadingStyle(
-                                                    MaterialTheme.typography.bodyLarge,
-                                                    readingScale,
-                                                ),
-                                                modifier = Modifier.testTag(
-                                                    "publisherArticleParagraph_$index",
-                                                ),
-                                            )
-                                        }
+                                    SelectionContainer {
+                                        articleText.text
+                                            .split(ARTICLE_PARAGRAPH_SEPARATOR)
+                                            .filter(String::isNotBlank)
+                                            .forEachIndexed { index, paragraph ->
+                                                Text(
+                                                    text = paragraph,
+                                                    style = scaleReadingStyle(
+                                                        MaterialTheme.typography.bodyLarge,
+                                                        readingScale,
+                                                    ),
+                                                    modifier = Modifier.testTag(
+                                                        "publisherArticleParagraph_$index",
+                                                    ),
+                                                )
+                                            }
+                                    }
                                     Text(
                                         if (articleText.isTruncated) {
                                             "Reader text was shortened to keep reading responsive."
@@ -263,23 +358,27 @@ internal fun FeedArticleDetailScreen(
                             )
                             when {
                                 feedExcerpt != null ->
-                                    Text(
-                                        feedExcerpt,
-                                        style = scaleReadingStyle(
-                                            MaterialTheme.typography.bodyLarge,
-                                            readingScale,
-                                        ),
-                                        modifier = Modifier.testTag("articleSummaryText"),
-                                    )
+                                    SelectionContainer {
+                                        Text(
+                                            feedExcerpt,
+                                            style = scaleReadingStyle(
+                                                MaterialTheme.typography.bodyLarge,
+                                                readingScale,
+                                            ),
+                                            modifier = Modifier.testTag("articleSummaryText"),
+                                        )
+                                    }
                                 publisherPageContent?.summary != null ->
-                                    Text(
-                                        requireNotNull(publisherPageContent?.summary),
-                                        style = scaleReadingStyle(
-                                            MaterialTheme.typography.bodyLarge,
-                                            readingScale,
-                                        ),
-                                        modifier = Modifier.testTag("articleSummaryText"),
-                                    )
+                                    SelectionContainer {
+                                        Text(
+                                            requireNotNull(publisherPageContent?.summary),
+                                            style = scaleReadingStyle(
+                                                MaterialTheme.typography.bodyLarge,
+                                                readingScale,
+                                            ),
+                                            modifier = Modifier.testTag("articleSummaryText"),
+                                        )
+                                    }
                                 isLoadingPublisherPage ->
                                     Text(
                                         "Checking the publisher page for a summary…",

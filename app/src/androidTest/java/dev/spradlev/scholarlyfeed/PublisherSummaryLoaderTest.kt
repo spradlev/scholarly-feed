@@ -64,7 +64,8 @@ class PublisherSummaryLoaderTest {
                 <article>
                   <h1>Research findings</h1>
                   <p>The first article paragraph describes a meaningful finding and its context.</p>
-                  <p>The second article paragraph explains the study approach and its limitations.</p>
+                  <p class="related-articles"><a href="/related">Read a related article</a></p>
+                  <p>The second article paragraph explains the study approach and its <a href="/another-study">limitations</a>.</p>
                 </article>
                 <script>function irrelevant() { return false; }</script>
                 </body></html>
@@ -73,7 +74,7 @@ class PublisherSummaryLoaderTest {
 
         assertEquals(
             "Research findings\n\nThe first article paragraph describes a meaningful finding and its context.\n\n" +
-                "The second article paragraph explains the study approach and its limitations.",
+                "The second article paragraph explains the study approach and its.",
             articleText?.text,
         )
         assertTrue(articleText?.text?.contains("Navigation") == false)

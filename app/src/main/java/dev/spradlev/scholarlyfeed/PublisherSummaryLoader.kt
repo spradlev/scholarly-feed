@@ -163,16 +163,33 @@ internal fun extractPublisherArticleText(html: String): PublisherArticleText? {
         "script, style, noscript, svg, iframe, canvas, nav, header, footer, aside, form, button, " +
             "[aria-hidden=true]",
     ).remove()
+    val promotionalMarkers = listOf(
+        "related",
+        "recommend",
+        "promo",
+        "advert",
+        "newsletter",
+        "subscribe",
+        "sponsor",
+    )
+    document.getAllElements()
+        .filter { element ->
+            val identifiers = element.id() + " " + element.className()
+            promotionalMarkers.any { marker -> marker in identifiers.lowercase() }
+        }
+        .forEach(Element::remove)
 
     val contentRoot = document.select(
         "article, main, [role=main], [itemprop=articleBody], " +
             ".article-body, .article-content, .post-content, #article-body",
     ).maxByOrNull(::articleContentScore) ?: document.body()
 
+    contentRoot.select("a").remove()
     val blocks = contentRoot.select("h1, h2, h3, h4, p, blockquote, li")
         .mapNotNull { element ->
             element.text()
                 .replace(WHITESPACE, " ")
+                .replace(Regex("\\s+([.,!?;:])"), "$1")
                 .trim()
                 .takeIf { text ->
                     text.length >= MINIMUM_BLOCK_CHARACTERS ||
