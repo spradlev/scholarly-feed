@@ -46,6 +46,7 @@ Use WCAG 2.2 Level AA as a baseline for design decisions and evaluation, applyin
 - [ ] Article text is readable in a sensible order.
 - [ ] Links/actions are separately reachable and named.
 - [ ] Excerpts are not represented as full article text.
+- [ ] Article summary and extracted publisher text can be selected and copied, and read-aloud can be started/stopped with a labeled control.
 - [ ] Long content does not require a custom gesture to scroll.
 - [ ] Moving TalkBack focus through long article text brings the focused paragraph into the visible reading area.
 - [ ] Article text size can be changed with an accessible settings control; pinch zoom is optional and does not replace single-finger scrolling.

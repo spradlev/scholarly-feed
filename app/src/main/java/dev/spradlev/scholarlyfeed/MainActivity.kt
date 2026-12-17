@@ -134,6 +134,7 @@ private fun ScholarlyFeedContent(
     val repository = remember(database, fetcher) { FeedRepository(database, fetcher) }
     val sources by repository.observeSources().collectAsState(initial = emptyList())
     val articles by repository.observeArticles().collectAsState(initial = emptyList())
+    val presentationArticles = remember(articles) { mixArticlesByRecency(articles) }
     val selectedArticle = remember(articles, selectedArticleSourceUrl, selectedArticleId) {
         articles.firstOrNull { article ->
             article.sourceUrl == selectedArticleSourceUrl && article.id == selectedArticleId
@@ -146,12 +147,12 @@ private fun ScholarlyFeedContent(
             selectedArticleId = null
         }
     }
-    val visibleArticles = remember(focusModeEnabled, sources, articles) {
+    val visibleArticles = remember(focusModeEnabled, sources, presentationArticles) {
         if (focusModeEnabled) {
             val sourceLevels = sources.associate { source -> source.feedUrl to source.level }
-            articles.filter { article -> sourceLevels[article.sourceUrl] == 1 }
+            presentationArticles.filter { article -> sourceLevels[article.sourceUrl] == 1 }
         } else {
-            articles
+            presentationArticles
         }
     }
     val searchQuery = feedSearchQuery.trim()
