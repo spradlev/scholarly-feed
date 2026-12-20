@@ -1,6 +1,8 @@
 # Scholarly Feed
 
-Scholarly Feed is a distraction-light Android app for intentional reading, source curation, and calm discovery. It is built for people who want to consume quality information without the noise, engagement loops, and endless scrolling of a typical social feed.
+Scholarly Feed is a distraction-light mobile app for intentional reading, source curation, and calm discovery. It is built for people who want to consume quality information without the noise, engagement loops, and endless scrolling of a typical social feed.
+
+The repository keeps platform projects separate: the native Android app is in [`android/`](android/), and [`ios/`](ios/) documents the planned native iOS project setup. The iOS app has not been scaffolded yet.
 
 ## Overview
 
@@ -16,7 +18,7 @@ This is not a social network. It is a reading experience designed for attention,
 
 ## Current status
 
-The repository contains a native Android app built with Kotlin and Jetpack Compose. The current build is in active on-device testing and refinement, with a focus on:
+The repository contains a native Android app built with Kotlin and Jetpack Compose. Android remains in active device testing and refinement, with a focus on:
 
 - validating the core feed collection
 - improving offline reading behavior
@@ -55,27 +57,28 @@ Requirements:
 
 On the current Linux setup, Android Studio's bundled JDK is at `/opt/android-studio/jbr`. If Android Studio is installed elsewhere, replace this path with its JBR directory or another JDK 17+.
 
-To build a debug APK from the repository root:
+Run Android Gradle commands from the `android/` directory. To build a debug APK:
 
 ```bash
+cd android
 JAVA_HOME="/opt/android-studio/jbr" ANDROID_HOME="$HOME/Android/Sdk" ./gradlew :app:assembleDebug
 ```
 
-The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
 
-To run Android instrumentation tests on a connected device or running emulator:
+To run Android instrumentation tests on a connected device or running emulator, from `android/`:
 
 ```bash
 JAVA_HOME="/opt/android-studio/jbr" ANDROID_HOME="$HOME/Android/Sdk" ./gradlew :app:connectedDebugAndroidTest
 ```
 
-To install and launch on a connected device or running emulator:
+To install and launch on a connected device or running emulator, from `android/`:
 
 ```bash
 JAVA_HOME="/opt/android-studio/jbr" ANDROID_HOME="$HOME/Android/Sdk" ./gradlew :app:installDebug
 ```
 
-Alternatively, open this repository in Android Studio, allow Gradle sync to finish, and run the `app` configuration on a device or emulator.
+Alternatively, open `android/` in Android Studio, allow Gradle sync to finish, and run the `app` configuration on a device or emulator. iOS development will use Xcode on macOS; see [`ios/README.md`](ios/README.md).
 
 ## Documentation
 
@@ -113,10 +116,10 @@ Contributions are welcome, especially in the following areas:
 
 ### Application source code
 
-The application source code in `app/src/` is licensed under the GNU Affero General Public License, version 3 or (at your option) any later version. See [LICENSE](LICENSE) for the full terms.
+The Android application source code in `android/app/src/` is licensed under the GNU Affero General Public License, version 3 or (at your option) any later version. See [LICENSE](LICENSE) for the full terms.
 
 ### Curated feed lists and documentation
 
-The starter feed lists in `app/src/main/assets/starter-sources.opml` and `docs/starter-sources.opml`, and project documentation and design concepts in `docs/`, are licensed under the Creative Commons Attribution-ShareAlike 4.0 International License. See [DATA-LICENSE](DATA-LICENSE) for the full terms.
+The starter feed lists in `android/app/src/main/assets/starter-sources.opml` and `docs/starter-sources.opml`, and project documentation and design concepts in `docs/`, are licensed under the Creative Commons Attribution-ShareAlike 4.0 International License. See [DATA-LICENSE](DATA-LICENSE) for the full terms.
 
 These licenses apply only to material the project has the rights to license. Third-party software, publisher content, trademarks, and other separately identified materials remain under their respective terms.

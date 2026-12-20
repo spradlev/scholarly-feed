@@ -1,6 +1,6 @@
 # First coding-agent task: establish the Android baseline
 
-Use this task after opening the repository in Android Studio or an IDE with GitHub Copilot.
+Use this task with the repository open in an IDE with GitHub Copilot. Open the `android/` directory as the Android Studio project; repository-level documentation remains in `docs/`.
 
 > The baseline described here has been implemented and verified on an emulator. Use [the next-session checklist](next-session.md) for TalkBack verification and review.
 
@@ -11,7 +11,7 @@ Create the smallest maintainable, buildable native Android baseline for Scholarl
 ## Before changing files
 
 1. Inspect the repository tree and Git status.
-2. Determine whether an Android project already exists. Do not overwrite or nest another project without explaining the consequence.
+2. Determine whether an Android project already exists under `android/`. Do not overwrite or nest another project without explaining the consequence.
 3. Read `README.md`, `.github/copilot-instructions.md`, and the docs in `docs/`.
 4. Report the detected SDK, Gradle, Kotlin, and Compose versions where discoverable.
 
