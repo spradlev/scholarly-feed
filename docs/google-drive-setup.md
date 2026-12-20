@@ -10,7 +10,7 @@ Google Drive sync is optional and manual. It stores only the source list as OPML
 4. Register the SHA-1 signing-certificate fingerprint used by the installed build. For the local debug build, get it from:
 
    ```sh
-   ./gradlew :app:signingReport
+   cd android && ./gradlew :app:signingReport
    ```
 
    Use the SHA-1 under the `debug` variant. A release build signed with a different certificate needs its own matching Android OAuth client configuration.
@@ -26,7 +26,7 @@ An error such as `8: [8] Unknown error [status=UNREGISTERED_ON_API_CONSOLE]` mea
 - Package name: `dev.spradlev.scholarlyfeed`
 - SHA-1 for this local debug build: `94:E3:E0:AC:9C:73:66:8F:11:5B:57:C6:3A:2B:E6:1D:C5:C5:6A:33`
 
-The fingerprint above is specific to the debug signing key on the development machine used to produce this build. If the app is built or installed with another signing key, use that build's SHA-1 from `./gradlew :app:signingReport` instead. Confirm the Android OAuth client is in the correct Cloud project, the Drive API is enabled there, and the test account is included in the consent screen's test users when the app is in testing mode. Do not create a web client or put a client secret in the Android app.
+The fingerprint above is specific to the debug signing key on the development machine used to produce this build. If the app is built or installed with another signing key, run `cd android && ./gradlew :app:signingReport` and use that build's SHA-1 instead. Confirm the Android OAuth client is in the correct Cloud project, the Drive API is enabled there, and the test account is included in the consent screen's test users when the app is in testing mode. Do not create a web client or put a client secret in the Android app.
 
 The app's Android OAuth configuration is associated with its package name and signing certificate. Do not add OAuth client secrets, access tokens, or personal account data to the repository. This document does not contain project-specific client identifiers.
 
