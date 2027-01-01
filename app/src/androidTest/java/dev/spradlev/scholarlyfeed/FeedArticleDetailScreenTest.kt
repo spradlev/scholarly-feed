@@ -25,6 +25,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.hasAction
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -115,6 +116,9 @@ class FeedArticleDetailScreenTest {
         composeRule.onNodeWithText(publishedDate).assertExists()
         composeRule.onNodeWithText("Feed excerpt").assertExists()
         composeRule.onNodeWithText("A short summary from the feed.").assertExists()
+        composeRule.onNodeWithTag("readAloudButton").assertExists()
+        composeRule.onNodeWithTag("articleSummaryText", useUnmergedTree = true)
+            .assert(hasAction(SemanticsActions.SetSelection))
         composeRule.onNodeWithText("Was this useful?").assertExists()
         composeRule.onNodeWithText("Your feedback is saved on this device. It won't change your feed yet.")
             .assertExists()
