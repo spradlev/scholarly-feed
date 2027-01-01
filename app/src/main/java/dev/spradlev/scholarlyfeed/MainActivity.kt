@@ -171,6 +171,8 @@ private fun ScholarlyFeedContent(
     val scope = rememberCoroutineScope()
     var isRefreshing by remember { mutableStateOf(false) }
     var refreshMessage by remember { mutableStateOf<String?>(null) }
+    var speechPlayerState by remember { mutableStateOf<ArticleSpeechPlayerUiState?>(null) }
+    var speechPlayerActions by remember { mutableStateOf(ArticleSpeechPlayerActions()) }
     val isHomeScreen = !showingSources && !showingSettings && !isArticleSelected
     val infoBarTitle = when {
         isHomeScreen -> "Latest articles"
@@ -339,6 +341,10 @@ private fun ScholarlyFeedContent(
                                         ),
                                     )
                                 },
+                                onSpeechPlayerChanged = { state, actions ->
+                                    speechPlayerState = state
+                                    speechPlayerActions = actions
+                                },
                             )
                         }
                     }
@@ -435,6 +441,8 @@ private fun ScholarlyFeedContent(
         ) {
             AppBottomBar(
                 focusModeEnabled = focusModeEnabled,
+                speechPlayerState = if (isArticleSelected) speechPlayerState
+                    ?: ArticleSpeechPlayerUiState() else null,
                 settingsSelected = showingSettings || (showingSources && sourcesReturnToSettings),
                 homeSelected = !showingSources && !showingSettings && !isArticleSelected,
                 isFeedSearchVisible = isFeedSearchVisible,
@@ -456,6 +464,8 @@ private fun ScholarlyFeedContent(
                     selectedArticleId = null
                 },
                 onFocusModeClick = { focusModeEnabled = !focusModeEnabled },
+                onSpeechToggle = speechPlayerActions.toggle,
+                onSpeechStop = speechPlayerActions.stop,
                 onFeedSearchClick = {
                     isFeedSearchVisible = !isFeedSearchVisible
                     if (!isFeedSearchVisible) feedSearchQuery = ""

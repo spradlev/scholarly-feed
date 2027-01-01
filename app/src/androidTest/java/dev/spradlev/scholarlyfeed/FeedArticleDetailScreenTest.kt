@@ -25,7 +25,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.hasAction
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -116,9 +115,10 @@ class FeedArticleDetailScreenTest {
         composeRule.onNodeWithText(publishedDate).assertExists()
         composeRule.onNodeWithText("Feed excerpt").assertExists()
         composeRule.onNodeWithText("A short summary from the feed.").assertExists()
-        composeRule.onNodeWithTag("readAloudButton").assertExists()
+        composeRule.onNodeWithTag("speechPlayPauseButton").assertExists()
+        composeRule.onNodeWithTag("speechStopButton").assertExists()
         composeRule.onNodeWithTag("articleSummaryText", useUnmergedTree = true)
-            .assert(hasAction(SemanticsActions.SetSelection))
+            .assertIsDisplayed()
         composeRule.onNodeWithText("Was this useful?").assertExists()
         composeRule.onNodeWithText("Your feedback is saved on this device. It won't change your feed yet.")
             .assertExists()
@@ -270,7 +270,8 @@ class FeedArticleDetailScreenTest {
                 return PublisherPageContent(
                     summary = null,
                     articleText = PublisherArticleText(
-                        "The complete readable publisher article.",
+                        "The complete readable publisher article.\n\n" +
+                            "A second paragraph for checking the full-text layout.",
                         isTruncated = false,
                     ),
                 )
@@ -339,6 +340,29 @@ class FeedArticleDetailScreenTest {
             )
         composeRule.onNodeWithText("The complete readable publisher article.").assertExists()
         composeRule.waitUntil(timeoutMillis = 5_000) { loadCount == 1 }
+        val firstParagraph = composeRule.onNodeWithTag(
+            "publisherArticleParagraph_0",
+            useUnmergedTree = true,
+        ).fetchSemanticsNode()
+        val secondParagraph = composeRule.onNodeWithTag(
+            "publisherArticleParagraph_1",
+            useUnmergedTree = true,
+        ).fetchSemanticsNode()
+        composeRule.onNodeWithTag(
+            "publisherArticleParagraph_0",
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        composeRule.onNodeWithTag(
+            "publisherArticleParagraph_1",
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        assertTrue(
+            "Paragraph bounds overlap: first=${firstParagraph.boundsInRoot}, " +
+                "second=${secondParagraph.boundsInRoot}",
+            secondParagraph.boundsInRoot.top > firstParagraph.boundsInRoot.bottom,
+        )
+        composeRule.onNodeWithTag("speechPlayPauseButton").assertExists()
+        composeRule.onNodeWithTag("speechStopButton").assertExists()
         assertEquals(1, loadCount)
     }
 

@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -22,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
@@ -35,6 +37,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -52,6 +56,7 @@ import kotlin.math.sin
 @Composable
 internal fun AppBottomBar(
     focusModeEnabled: Boolean,
+    speechPlayerState: ArticleSpeechPlayerUiState?,
     settingsSelected: Boolean,
     homeSelected: Boolean,
     isFeedSearchVisible: Boolean,
@@ -60,6 +65,8 @@ internal fun AppBottomBar(
     onSettingsClick: () -> Unit,
     onHomeClick: () -> Unit,
     onFocusModeClick: () -> Unit,
+    onSpeechToggle: () -> Unit,
+    onSpeechStop: () -> Unit,
     onFeedSearchClick: () -> Unit,
     onRefreshClick: () -> Unit,
 ) {
@@ -98,6 +105,7 @@ internal fun AppBottomBar(
                         )
                     }
                 }
+
             }
             AppTooltip("Settings") { focusModifier ->
                 IconButton(
@@ -176,6 +184,63 @@ internal fun AppBottomBar(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp),
                         )
+                    }
+                }
+            }
+            speechPlayerState?.let { playerState ->
+                val toggleLabel = when {
+                    playerState.isPlaying -> "Pause article audio"
+                    playerState.isPaused -> "Resume article audio"
+                    else -> "Play article audio"
+                }
+                AppTooltip(toggleLabel) { focusModifier ->
+                    IconButton(
+                        onClick = onSpeechToggle,
+                        enabled = playerState.canPlay || playerState.isPlaying || playerState.isPaused,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .then(focusModifier)
+                            .semantics {
+                                contentDescription = toggleLabel
+                                stateDescription = when {
+                                    playerState.isPlaying -> "Reading aloud"
+                                    playerState.isPaused -> "Paused"
+                                    else -> "Not reading aloud"
+                                }
+                            }
+                            .testTag("speechPlayPauseButton"),
+                    ) {
+                        if (playerState.isPlaying) {
+                            SpeechPauseGlyph()
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+                AppTooltip("Stop article audio") { focusModifier ->
+                    IconButton(
+                        onClick = onSpeechStop,
+                        enabled = playerState.isPlaying || playerState.isPaused,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .then(focusModifier)
+                            .semantics {
+                                contentDescription = "Stop article audio"
+                                stateDescription = if (
+                                    playerState.isPlaying || playerState.isPaused
+                                ) {
+                                    "Available"
+                                } else {
+                                    "Unavailable"
+                                }
+                            }
+                            .testTag("speechStopButton"),
+                    ) {
+                        SpeechStopGlyph()
                     }
                 }
             }
@@ -277,6 +342,35 @@ private fun OutlineStar(
                 cap = StrokeCap.Round,
                 join = StrokeJoin.Round,
             ),
+        )
+    }
+}
+
+@Composable
+private fun SpeechPauseGlyph() {
+    val color = LocalContentColor.current
+    Canvas(Modifier.size(20.dp)) {
+        drawRect(
+            color = color,
+            topLeft = Offset(size.width * 0.18f, size.height * 0.1f),
+            size = Size(size.width * 0.22f, size.height * 0.8f),
+        )
+        drawRect(
+            color = color,
+            topLeft = Offset(size.width * 0.6f, size.height * 0.1f),
+            size = Size(size.width * 0.22f, size.height * 0.8f),
+        )
+    }
+}
+
+@Composable
+private fun SpeechStopGlyph() {
+    val color = LocalContentColor.current
+    Canvas(Modifier.size(20.dp)) {
+        drawRect(
+            color = color,
+            topLeft = Offset(size.width * 0.14f, size.height * 0.14f),
+            size = Size(size.width * 0.72f, size.height * 0.72f),
         )
     }
 }

@@ -5,7 +5,11 @@ package dev.spradlev.scholarlyfeed
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,12 +37,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -61,6 +67,7 @@ internal fun FeedArticleDetailScreen(
     onOpenRelatedArticle: (FeedArticle) -> Unit,
     readingScale: Float,
     onReadingScaleChange: (Float) -> Unit,
+    onSpeechPlayerChanged: (ArticleSpeechPlayerUiState, ArticleSpeechPlayerActions) -> Unit,
 ) {
     var linkError by remember(article.id, article.sourceUrl) { mutableStateOf(false) }
     var userVote by remember(article.id, article.sourceUrl) { mutableStateOf(article.userVote) }
@@ -73,7 +80,18 @@ internal fun FeedArticleDetailScreen(
     var speechEngine by remember { mutableStateOf<TextToSpeech?>(null) }
     var isSpeechReady by remember { mutableStateOf(false) }
     var isSpeaking by remember(article.id, article.sourceUrl) { mutableStateOf(false) }
+    var isSpeechPaused by remember(article.id, article.sourceUrl) { mutableStateOf(false) }
     var speechUnavailable by remember(article.id, article.sourceUrl) { mutableStateOf(false) }
+    var speechSessionId by remember(article.id, article.sourceUrl) {
+        mutableStateOf(UUID.randomUUID().toString())
+    }
+    var activeSpeechChunkIndex by remember(article.id, article.sourceUrl) { mutableStateOf(0) }
+    var activeSpeechOffset by remember(article.id, article.sourceUrl) { mutableStateOf(0) }
+    var activeSpeechParagraphIndex by remember(article.id, article.sourceUrl) {
+        mutableStateOf<Int?>(null)
+    }
+    var speechScrollRequest by remember(article.id, article.sourceUrl) { mutableStateOf(0) }
+    val speechHandler = remember { Handler(Looper.getMainLooper()) }
     val scrollState = rememberScrollState()
     var showingFullArticle by remember(article.id, article.sourceUrl) { mutableStateOf(false) }
     var publisherPageContent by remember(article.id, article.sourceUrl) {
@@ -87,6 +105,35 @@ internal fun FeedArticleDetailScreen(
     }
     var publisherPageRequestStarted by remember(article.id, article.sourceUrl) {
         mutableStateOf(false)
+    }
+    val fullArticleParagraphs = publisherPageContent?.articleText?.text
+        ?.split(ARTICLE_PARAGRAPH_SEPARATOR)
+        ?.filter(String::isNotBlank)
+        .orEmpty()
+    val summaryText = feedExcerpt ?: publisherPageContent?.summary
+    val speechText = if (showingFullArticle) {
+        publisherPageContent?.articleText?.text
+    } else {
+        summaryText
+    }
+    val speechParagraphs = if (showingFullArticle) {
+        fullArticleParagraphs
+    } else {
+        listOfNotNull(summaryText)
+    }
+    val speechChunks = remember(article.title, speechText, showingFullArticle) {
+        if (speechText == null) {
+            emptyList()
+        } else {
+            articleSpeechChunks(article.title, speechParagraphs)
+        }
+    }
+    val latestSpeechChunks = rememberUpdatedState(speechChunks)
+    val summaryScrollRequester = remember(article.id, article.sourceUrl) {
+        BringIntoViewRequester()
+    }
+    val fullArticleScrollRequesters = remember(fullArticleParagraphs) {
+        List(fullArticleParagraphs.size) { BringIntoViewRequester() }
     }
 
     val requestPublisherPage: (Boolean) -> Unit = { retry ->
@@ -112,33 +159,202 @@ internal fun FeedArticleDetailScreen(
     LaunchedEffect(article.id, article.sourceUrl) {
         scrollState.scrollTo(0)
     }
-    DisposableEffect(context) {
+    LaunchedEffect(speechScrollRequest, activeSpeechParagraphIndex, showingFullArticle) {
+        val paragraphIndex = activeSpeechParagraphIndex ?: return@LaunchedEffect
+        if (showingFullArticle) {
+            fullArticleScrollRequesters.getOrNull(paragraphIndex)?.bringIntoView()
+        } else {
+            summaryScrollRequester.bringIntoView()
+        }
+    }
+
+    fun finishSpeech(sessionId: String) {
+        if (speechSessionId != sessionId) return
+        speechSessionId = UUID.randomUUID().toString()
+        isSpeaking = false
+        isSpeechPaused = false
+        activeSpeechChunkIndex = 0
+        activeSpeechOffset = 0
+        activeSpeechParagraphIndex = null
+    }
+
+    fun failSpeech(utteranceId: String?) {
+        val position = parseSpeechUtterancePosition(utteranceId) ?: return
+        speechHandler.post {
+            if (speechSessionId == position.sessionId) {
+                finishSpeech(position.sessionId)
+                isSpeechReady = false
+                speechUnavailable = true
+            }
+        }
+    }
+
+    fun speakChunk(sessionId: String, chunkIndex: Int, offset: Int) {
+        if (speechSessionId != sessionId) return
+        val chunk = latestSpeechChunks.value.getOrNull(chunkIndex)
+        if (chunk == null) {
+            finishSpeech(sessionId)
+            return
+        }
+        val safeOffset = offset.coerceIn(0, chunk.text.length)
+        if (safeOffset == chunk.text.length) {
+            speakChunk(sessionId, chunkIndex + 1, 0)
+            return
+        }
+
+        activeSpeechChunkIndex = chunkIndex
+        activeSpeechOffset = safeOffset
+        activeSpeechParagraphIndex = chunk.paragraphIndex
+        speechScrollRequest += 1
+        val utteranceId = "$sessionId|$chunkIndex|$safeOffset"
+        val result = speechEngine?.speak(
+            chunk.text.substring(safeOffset),
+            TextToSpeech.QUEUE_FLUSH,
+            null,
+            utteranceId,
+        )
+        if (result != TextToSpeech.SUCCESS) failSpeech(utteranceId)
+    }
+
+    fun stopSpeech() {
+        speechSessionId = UUID.randomUUID().toString()
+        speechEngine?.stop()
+        isSpeaking = false
+        isSpeechPaused = false
+        activeSpeechChunkIndex = 0
+        activeSpeechOffset = 0
+        activeSpeechParagraphIndex = null
+    }
+
+    fun pauseSpeech() {
+        isSpeechPaused = true
+        isSpeaking = false
+        speechSessionId = UUID.randomUUID().toString()
+        speechEngine?.stop()
+    }
+
+    fun startSpeech() {
+        val engine = speechEngine ?: return
+        val languageStatus = engine.setLanguage(Locale.getDefault())
+        if (
+            languageStatus == TextToSpeech.LANG_MISSING_DATA ||
+            languageStatus == TextToSpeech.LANG_NOT_SUPPORTED
+        ) {
+            isSpeechReady = false
+            speechUnavailable = true
+            return
+        }
+
+        val sessionId = UUID.randomUUID().toString()
+        speechSessionId = sessionId
+        isSpeaking = true
+        isSpeechPaused = false
+        speechUnavailable = false
+        activeSpeechChunkIndex = 0
+        activeSpeechOffset = 0
+        speakChunk(sessionId, 0, 0)
+    }
+
+    fun resumeSpeech() {
+        val sessionId = UUID.randomUUID().toString()
+        speechSessionId = sessionId
+        isSpeaking = true
+        isSpeechPaused = false
+        speakChunk(sessionId, activeSpeechChunkIndex, activeSpeechOffset)
+    }
+
+    val latestSpeechPlayerChanged = rememberUpdatedState(onSpeechPlayerChanged)
+    val latestSpeechToggle = rememberUpdatedState(newValue = {
+        when {
+            isSpeaking -> pauseSpeech()
+            isSpeechPaused -> resumeSpeech()
+            else -> startSpeech()
+        }
+    })
+    val latestSpeechStop = rememberUpdatedState(newValue = ::stopSpeech)
+    val speechToggleAction = remember { { latestSpeechToggle.value() } }
+    val speechStopAction = remember { { latestSpeechStop.value() } }
+
+    LaunchedEffect(isSpeechReady, isSpeaking, isSpeechPaused, speechChunks.size) {
+        latestSpeechPlayerChanged.value(
+            ArticleSpeechPlayerUiState(
+                canPlay = isSpeechReady && speechChunks.isNotEmpty(),
+                isPlaying = isSpeaking,
+                isPaused = isSpeechPaused,
+            ),
+            ArticleSpeechPlayerActions(
+                toggle = speechToggleAction,
+                stop = speechStopAction,
+            ),
+        )
+    }
+
+    DisposableEffect(context, article.id, article.sourceUrl) {
+        var isActive = true
         val engine = TextToSpeech(context.applicationContext) { status ->
-            isSpeechReady = status == TextToSpeech.SUCCESS
-            speechUnavailable = status != TextToSpeech.SUCCESS
+            speechHandler.post {
+                if (isActive) {
+                    isSpeechReady = status == TextToSpeech.SUCCESS
+                    speechUnavailable = status != TextToSpeech.SUCCESS
+                }
+            }
         }
         speechEngine = engine
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
-                isSpeaking = true
+                val position = parseSpeechUtterancePosition(utteranceId) ?: return
+                speechHandler.post {
+                    if (isActive && speechSessionId == position.sessionId) {
+                        isSpeaking = true
+                    }
+                }
             }
 
             override fun onDone(utteranceId: String?) {
-                isSpeaking = false
+                val position = parseSpeechUtterancePosition(utteranceId) ?: return
+                speechHandler.post {
+                    if (isActive && speechSessionId == position.sessionId) {
+                        speakChunk(position.sessionId, position.chunkIndex + 1, 0)
+                    }
+                }
+            }
+
+            override fun onRangeStart(
+                utteranceId: String?,
+                start: Int,
+                end: Int,
+                frame: Int,
+            ) {
+                val position = parseSpeechUtterancePosition(utteranceId) ?: return
+                speechHandler.post {
+                    if (
+                        isActive &&
+                        speechSessionId == position.sessionId &&
+                        activeSpeechChunkIndex == position.chunkIndex
+                    ) {
+                        activeSpeechOffset = maxOf(
+                            activeSpeechOffset,
+                            position.baseOffset + start,
+                        ).coerceAtMost(
+                            latestSpeechChunks.value.getOrNull(position.chunkIndex)?.text?.length ?: 0,
+                        )
+                    }
+                }
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
-                isSpeaking = false
-                isSpeechReady = false
-                speechUnavailable = true
+                failSpeech(utteranceId)
             }
         })
         onDispose {
+            isActive = false
+            speechSessionId = UUID.randomUUID().toString()
             engine.stop()
             engine.shutdown()
             speechEngine = null
             isSpeaking = false
+            isSpeechPaused = false
         }
     }
 
@@ -196,52 +412,6 @@ internal fun FeedArticleDetailScreen(
                         )
                     }
                 }
-                val speechText = if (showingFullArticle) {
-                    publisherPageContent?.articleText?.text
-                } else {
-                    feedExcerpt ?: publisherPageContent?.summary
-                }
-                Button(
-                    onClick = {
-                        if (isSpeaking) {
-                            speechEngine?.stop()
-                            isSpeaking = false
-                        } else {
-                            val text = speechText ?: return@Button
-                            val engine = speechEngine ?: return@Button
-                            val languageStatus = engine.setLanguage(Locale.getDefault())
-                            if (languageStatus == TextToSpeech.LANG_MISSING_DATA ||
-                                languageStatus == TextToSpeech.LANG_NOT_SUPPORTED
-                            ) {
-                                isSpeechReady = false
-                                speechUnavailable = true
-                            } else {
-                                val result = engine.speak(
-                                    "${article.title}. $text",
-                                    TextToSpeech.QUEUE_FLUSH,
-                                    null,
-                                    UUID.randomUUID().toString(),
-                                )
-                                if (result == TextToSpeech.SUCCESS) {
-                                    isSpeaking = true
-                                } else {
-                                    isSpeechReady = false
-                                    speechUnavailable = true
-                                }
-                            }
-                        }
-                    },
-                    enabled = isSpeaking || (isSpeechReady && speechText != null),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics {
-                            stateDescription = if (isSpeaking) "Reading aloud" else "Not reading aloud"
-                        }
-                        .testTag("readAloudButton"),
-                    shape = RoundedCornerShape(percent = 50),
-                ) {
-                    Text(if (isSpeaking) "Stop reading" else "Read aloud")
-                }
                 if (speechUnavailable) {
                     Text(
                         "Read aloud isn't available on this device. The article text remains available to read.",
@@ -255,13 +425,17 @@ internal fun FeedArticleDetailScreen(
                     ) {
                         Tab(
                             selected = !showingFullArticle,
-                            onClick = { showingFullArticle = false },
+                            onClick = {
+                                stopSpeech()
+                                showingFullArticle = false
+                            },
                             text = { Text("Summary") },
                             modifier = Modifier.testTag("articleSummaryMode"),
                         )
                         Tab(
                             selected = showingFullArticle,
                             onClick = {
+                                stopSpeech()
                                 showingFullArticle = true
                                 requestPublisherPage(false)
                             },
@@ -284,24 +458,24 @@ internal fun FeedArticleDetailScreen(
                             )
                             when {
                                 publisherPageContent?.articleText != null -> {
-                                    val articleText =
-                                        requireNotNull(publisherPageContent?.articleText)
-                                    SelectionContainer {
-                                        articleText.text
-                                            .split(ARTICLE_PARAGRAPH_SEPARATOR)
-                                            .filter(String::isNotBlank)
-                                            .forEachIndexed { index, paragraph ->
-                                                Text(
-                                                    text = paragraph,
-                                                    style = scaleReadingStyle(
-                                                        MaterialTheme.typography.bodyLarge,
-                                                        readingScale,
-                                                    ),
-                                                    modifier = Modifier.testTag(
-                                                        "publisherArticleParagraph_$index",
-                                                    ),
-                                                )
-                                            }
+                                    val articleText = requireNotNull(publisherPageContent?.articleText)
+                                    fullArticleParagraphs.forEachIndexed { index, paragraph ->
+                                        SelectionContainer(
+                                            modifier = Modifier.testTag(
+                                                "publisherArticleParagraph_$index",
+                                            ),
+                                        ) {
+                                            Text(
+                                                text = paragraph,
+                                                style = scaleReadingStyle(
+                                                    MaterialTheme.typography.bodyLarge,
+                                                    readingScale,
+                                                ),
+                                                modifier = Modifier.bringIntoViewRequester(
+                                                    fullArticleScrollRequesters[index],
+                                                ),
+                                            )
+                                        }
                                     }
                                     Text(
                                         if (articleText.isTruncated) {
@@ -365,7 +539,9 @@ internal fun FeedArticleDetailScreen(
                                                 MaterialTheme.typography.bodyLarge,
                                                 readingScale,
                                             ),
-                                            modifier = Modifier.testTag("articleSummaryText"),
+                                            modifier = Modifier
+                                                .bringIntoViewRequester(summaryScrollRequester)
+                                                .testTag("articleSummaryText"),
                                         )
                                     }
                                 publisherPageContent?.summary != null ->
@@ -376,7 +552,9 @@ internal fun FeedArticleDetailScreen(
                                                 MaterialTheme.typography.bodyLarge,
                                                 readingScale,
                                             ),
-                                            modifier = Modifier.testTag("articleSummaryText"),
+                                            modifier = Modifier
+                                                .bringIntoViewRequester(summaryScrollRequester)
+                                                .testTag("articleSummaryText"),
                                         )
                                     }
                                 isLoadingPublisherPage ->
